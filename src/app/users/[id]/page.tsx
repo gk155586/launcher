@@ -11,6 +11,8 @@ import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { PROBLEM_STATUS_LABELS } from "@/lib/constants";
 
+export const dynamic = "force-dynamic";
+
 export default async function IndividualUserPage({
   params,
 }: {

@@ -395,111 +395,114 @@ async function main() {
     });
   }
 
-  // 4. Seed Starter Verified Nanded Specialists (Contacts locked behind platform fee)
-  const starterHash = hashPassword("Expert@2026!Nanded");
-  for (const exp of STARTER_EXPERTS_SEED) {
-    const userRow = await prisma.user.upsert({
-      where: { email: exp.email },
-      create: {
-        name: exp.name,
-        email: exp.email,
-        emailVerifiedAt: new Date(),
-        passwordHash: starterHash,
-        role: "EXPERT",
-        phone: exp.phone,
-        whatsappNumber: exp.phone,
-        city: "Nanded",
-        locality: exp.locality,
-        consentAcceptedAt: new Date(),
-      },
-      update: {
-        name: exp.name,
-        phone: exp.phone,
-        whatsappNumber: exp.phone,
-        locality: exp.locality,
-      },
-    });
+  // 4. Seed Starter Verified Nanded Specialists only on an empty directory
+  const existingExpertCount = await prisma.expertProfile.count();
+  if (existingExpertCount === 0) {
+    const starterHash = hashPassword("Expert@2026!Nanded");
+    for (const exp of STARTER_EXPERTS_SEED) {
+      const userRow = await prisma.user.upsert({
+        where: { email: exp.email },
+        create: {
+          name: exp.name,
+          email: exp.email,
+          emailVerifiedAt: new Date(),
+          passwordHash: starterHash,
+          role: "EXPERT",
+          phone: exp.phone,
+          whatsappNumber: exp.phone,
+          city: "Nanded",
+          locality: exp.locality,
+          consentAcceptedAt: new Date(),
+        },
+        update: {
+          name: exp.name,
+          phone: exp.phone,
+          whatsappNumber: exp.phone,
+          locality: exp.locality,
+        },
+      });
 
-    const catRow = await prisma.category.findUnique({
-      where: { slug: exp.categorySlug },
-      include: { subcategories: true },
-    });
-    if (!catRow) continue;
+      const catRow = await prisma.category.findUnique({
+        where: { slug: exp.categorySlug },
+        include: { subcategories: true },
+      });
+      if (!catRow) continue;
 
-    const subRow = catRow.subcategories.find((s) => s.slug === exp.subcategorySlug);
+      const subRow = catRow.subcategories.find((s) => s.slug === exp.subcategorySlug);
 
-    const profile = await prisma.expertProfile.upsert({
-      where: { userId: userRow.id },
-      create: {
-        userId: userRow.id,
-        headline: exp.headline,
-        bio: exp.bio,
-        qualifications: exp.qualifications,
-        licences: exp.licences,
-        yearsExperience: exp.yearsExperience,
-        consultationFee: 0,
-        pricingModel: "PLATFORM_FEE",
-        consultationModes: exp.modes,
-        availabilityStatus: "AVAILABLE",
-        verificationStatus: "VERIFIED",
-        verificationScope: "Identity & Credential Checked",
-        verifiedAt: new Date(),
-        publishContactConsent: false,
-        whatsappConsent: true,
-      },
-      update: {
-        headline: exp.headline,
-        bio: exp.bio,
-        qualifications: exp.qualifications,
-        licences: exp.licences,
-        yearsExperience: exp.yearsExperience,
-        consultationModes: exp.modes,
-        verificationStatus: "VERIFIED",
-        verificationScope: "Identity & Credential Checked",
-      },
-    });
+      const profile = await prisma.expertProfile.upsert({
+        where: { userId: userRow.id },
+        create: {
+          userId: userRow.id,
+          headline: exp.headline,
+          bio: exp.bio,
+          qualifications: exp.qualifications,
+          licences: exp.licences,
+          yearsExperience: exp.yearsExperience,
+          consultationFee: 0,
+          pricingModel: "PLATFORM_FEE",
+          consultationModes: exp.modes,
+          availabilityStatus: "AVAILABLE",
+          verificationStatus: "VERIFIED",
+          verificationScope: "Identity & Credential Checked",
+          verifiedAt: new Date(),
+          publishContactConsent: false,
+          whatsappConsent: true,
+        },
+        update: {
+          headline: exp.headline,
+          bio: exp.bio,
+          qualifications: exp.qualifications,
+          licences: exp.licences,
+          yearsExperience: exp.yearsExperience,
+          consultationModes: exp.modes,
+          verificationStatus: "VERIFIED",
+          verificationScope: "Identity & Credential Checked",
+        },
+      });
 
-    if (subRow) {
-      await prisma.expertCategory.upsert({
-        where: {
-          expertId_categoryId_subcategoryId: {
+      if (subRow) {
+        await prisma.expertCategory.upsert({
+          where: {
+            expertId_categoryId_subcategoryId: {
+              expertId: profile.id,
+              categoryId: catRow.id,
+              subcategoryId: subRow.id,
+            },
+          },
+          create: {
             expertId: profile.id,
             categoryId: catRow.id,
             subcategoryId: subRow.id,
           },
-        },
-        create: {
-          expertId: profile.id,
-          categoryId: catRow.id,
-          subcategoryId: subRow.id,
-        },
-        update: {},
-      });
-    }
-
-    for (const skName of exp.skills) {
-      const skRow = await prisma.skill.findFirst({ where: { name: skName } });
-      if (skRow) {
-        await prisma.expertSkill.upsert({
-          where: {
-            expertId_skillId: { expertId: profile.id, skillId: skRow.id },
-          },
-          create: { expertId: profile.id, skillId: skRow.id, level: "EXPERT" },
           update: {},
         });
       }
-    }
 
-    const existingAreas = await prisma.serviceArea.count({ where: { expertId: profile.id } });
-    if (existingAreas === 0) {
-      await prisma.serviceArea.createMany({
-        data: exp.serviceLocalities.map((loc) => ({
-          expertId: profile.id,
-          city: "Nanded",
-          locality: loc,
-          radiusKm: 20,
-        })),
-      });
+      for (const skName of exp.skills) {
+        const skRow = await prisma.skill.findFirst({ where: { name: skName } });
+        if (skRow) {
+          await prisma.expertSkill.upsert({
+            where: {
+              expertId_skillId: { expertId: profile.id, skillId: skRow.id },
+            },
+            create: { expertId: profile.id, skillId: skRow.id, level: "EXPERT" },
+            update: {},
+          });
+        }
+      }
+
+      const existingAreas = await prisma.serviceArea.count({ where: { expertId: profile.id } });
+      if (existingAreas === 0) {
+        await prisma.serviceArea.createMany({
+          data: exp.serviceLocalities.map((loc) => ({
+            expertId: profile.id,
+            city: "Nanded",
+            locality: loc,
+            radiusKm: 20,
+          })),
+        });
+      }
     }
   }
 
