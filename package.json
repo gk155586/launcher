@@ -1,0 +1,41 @@
+{
+  "name": "nanded-desk",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Nanded Desk - A Local Expert & Problem-Solving Platform for Startups and Businesses",
+  "scripts": {
+    "dev": "next dev --webpack",
+    "build": "next build --webpack",
+    "start": "next start",
+    "lint": "eslint",
+    "typecheck": "tsc --noEmit",
+    "db:push": "prisma db push",
+    "db:seed": "tsx prisma/seed.ts",
+    "db:setup": "prisma generate && prisma db push && tsx prisma/seed.ts",
+    "test:matching": "tsx src/lib/__tests__/matching.test.ts"
+  },
+  "dependencies": {
+    "@fontsource/fraunces": "^6.0.3",
+    "@fontsource/outfit": "^6.0.1",
+    "@fontsource/plus-jakarta-sans": "^6.0.2",
+    "@prisma/client": "^6.19.3",
+    "@types/nodemailer": "^8.0.2",
+    "jose": "^6.3.1",
+    "lucide-react": "^1.97.0",
+    "next": "^16.5.3",
+    "nodemailer": "^11.4.1",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "prisma": "^6.19.3",
+    "tailwindcss": "^4.3.5",
+    "tsx": "^4.23.18",
+    "typescript": "^5.8.3"
+  }
+}

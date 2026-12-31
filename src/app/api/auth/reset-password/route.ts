@@ -1,0 +1,53 @@
+import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import { prisma } from "@/lib/prisma";
+import { hashPassword, hashToken } from "@/lib/auth";
+
+const resetSchema = z.object({
+  token: z.string().min(10),
+  password: z.string().min(6, "Password must be at least 6 characters"),
+});
+
+export async function POST(req: NextRequest) {
+  try {
+    const body = await req.json();
+    const parsed = resetSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message || "Invalid reset payload." },
+        { status: 400 }
+      );
+    }
+
+    const tokenHash = hashToken(parsed.data.token);
+    const record = await prisma.passwordResetToken.findUnique({
+      where: { tokenHash },
+    });
+
+    if (!record || record.usedAt || record.expiresAt < new Date()) {
+      return NextResponse.json(
+        { error: "Reset token is invalid or expired." },
+        { status: 400 }
+      );
+    }
+
+    await prisma.$transaction([
+      prisma.user.update({
+        where: { id: record.userId },
+        data: { passwordHash: hashPassword(parsed.data.password) },
+      }),
+      prisma.passwordResetToken.update({
+        where: { id: record.id },
+        data: { usedAt: new Date() },
+      }),
+      prisma.session.deleteMany({
+        where: { userId: record.userId },
+      }),
+    ]);
+
+    return NextResponse.json({ message: "Password updated. You can now sign in." });
+  } catch (err) {
+    console.error("Reset password error:", err);
+    return NextResponse.json({ error: "Unable to reset password." }, { status: 500 });
+  }
+}

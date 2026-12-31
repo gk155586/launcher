@@ -1,0 +1,546 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ==========================================
+// 1. PLATFORM CONFIG (MANAGED BY SINGLE ADMIN)
+// ==========================================
+
+model PlatformSetting {
+  id                    String   @id @default("global")
+  platformConnectionFee Int      @default(299) // Single INR fee to unlock expert contacts
+  currency              String   @default("INR")
+  feeDescription        String   @default("One-time platform access fee to unlock verified expert phone, WhatsApp & email details.")
+  updatedById           String?
+  updatedAt             DateTime @updatedAt
+}
+
+// ==========================================
+// 2. IDENTITY, GMAIL OTP & CONSENT
+// ==========================================
+
+model EmailOtp {
+  id         String    @id @default(cuid())
+  email      String
+  otpHash    String
+  purpose    String    @default("REGISTER") // REGISTER_USER | REGISTER_EXPERT
+  attempts   Int       @default(0)
+  expiresAt  DateTime
+  verifiedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([email, purpose])
+}
+
+model User {
+  id                String    @id @default(cuid())
+  name              String
+  email             String    @unique
+  emailVerifiedAt   DateTime? // Verified once via Gmail OTP; saved for all future logins
+  phone             String?
+  whatsappNumber    String?
+  passwordHash      String
+  role              String    @default("USER") // USER | EXPERT | ADMIN
+  businessName      String?
+  businessType      String?
+  city              String    @default("Nanded")
+  locality          String?
+  isActive          Boolean   @default(true)
+  consentAcceptedAt DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  sessions            Session[]
+  passwordResetTokens PasswordResetToken[]
+  expertProfile       ExpertProfile?
+  problems            Problem[]            @relation("ProblemOwner")
+  attachments         Attachment[]
+  consultationsAsUser Consultation[]       @relation("ConsultationUser")
+  contactUnlocksMade  ContactUnlock[]      @relation("UnlockUser")
+  messages            Message[]
+  notifications       Notification[]
+  reviewsWritten      Review[]             @relation("ReviewAuthor")
+  reportsFiled        Report[]             @relation("ReportAuthor")
+  paymentsMade        Payment[]            @relation("PaymentUser")
+  verificationReviews VerificationCheck[]  @relation("VerificationReviewer")
+  auditLogs           AuditLog[]           @relation("AuditActor")
+  consentRecords      ConsentRecord[]
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  userId    String
+  tokenHash String   @unique
+  userAgent String?
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model ConsentRecord {
+  id          String   @id @default(cuid())
+  userId      String
+  consentType String
+  granted     Boolean
+  version     String   @default("2026.1")
+  createdAt   DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, consentType])
+}
+
+// ==========================================
+// 3. TAXONOMY (CATEGORIES, SUBCATEGORIES, SKILLS)
+// ==========================================
+
+model Category {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  slug        String   @unique
+  description String
+  icon        String   @default("briefcase")
+  disclaimer  String?
+  sortOrder   Int      @default(0)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  subcategories Subcategory[]
+  skills        Skill[]
+  experts       ExpertCategory[]
+  problems      Problem[]
+}
+
+model Subcategory {
+  id          String  @id @default(cuid())
+  categoryId  String
+  name        String
+  slug        String
+  description String?
+
+  category Category         @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  experts  ExpertCategory[]
+  problems Problem[]
+
+  @@unique([categoryId, slug])
+  @@index([categoryId])
+}
+
+model Skill {
+  id         String  @id @default(cuid())
+  name       String  @unique
+  slug       String  @unique
+  categoryId String?
+
+  category Category?     @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  experts  ExpertSkill[]
+
+  @@index([categoryId])
+}
+
+// ==========================================
+// 4. EXPERT PROFILE & VERIFICATION
+// ==========================================
+
+model ExpertProfile {
+  id                    String    @id @default(cuid())
+  userId                String    @unique
+  headline              String
+  bio                   String
+  qualifications        String
+  licences              String?
+  yearsExperience       Int       @default(1)
+  consultationFee       Int       @default(0) // Deprecated: experts do not charge; platform fee applies
+  pricingModel          String    @default("PLATFORM_FEE")
+  consultationModes     String    @default("ONLINE,IN_PERSON")
+  availabilityStatus    String    @default("AVAILABLE") // AVAILABLE | BUSY | PAUSED
+  availabilityNotes     String?
+  weeklySlotsJson       String    @default("[]")
+  responseRatePct       Int       @default(0)
+  avgResponseHours      Int       @default(0)
+  verificationStatus    String    @default("PENDING") // PENDING | UNDER_REVIEW | VERIFIED | REJECTED
+  verificationScope     String?
+  verifiedAt            DateTime?
+  verificationNotes     String?
+  publishContactConsent Boolean   @default(false) // Contact always gated behind Platform Fee unlock
+  whatsappConsent       Boolean   @default(true)
+  isFeatured            Boolean   @default(false)
+  portfolioSummary      String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  user                  User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  categories            ExpertCategory[]
+  skills                ExpertSkill[]
+  serviceAreas          ServiceArea[]
+  verificationDocuments VerificationDocument[]
+  verificationChecks    VerificationCheck[]
+  problemInvites        ProblemInvite[]
+  proposals             Proposal[]
+  consultations         Consultation[]
+  contactUnlocks        ContactUnlock[]
+  reviews               Review[]
+  paymentsReceived      Payment[]              @relation("PaymentExpert")
+
+  @@index([verificationStatus, availabilityStatus])
+}
+
+model ExpertCategory {
+  id            String  @id @default(cuid())
+  expertId      String
+  categoryId    String
+  subcategoryId String?
+
+  expert      ExpertProfile @relation(fields: [expertId], references: [id], onDelete: Cascade)
+  category    Category      @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  subcategory Subcategory?  @relation(fields: [subcategoryId], references: [id], onDelete: SetNull)
+
+  @@unique([expertId, categoryId, subcategoryId])
+  @@index([categoryId])
+}
+
+model ExpertSkill {
+  id       String @id @default(cuid())
+  expertId String
+  skillId  String
+  level    String @default("EXPERIENCED")
+
+  expert ExpertProfile @relation(fields: [expertId], references: [id], onDelete: Cascade)
+  skill  Skill         @relation(fields: [skillId], references: [id], onDelete: Cascade)
+
+  @@unique([expertId, skillId])
+  @@index([skillId])
+}
+
+model ServiceArea {
+  id       String @id @default(cuid())
+  expertId String
+  city     String @default("Nanded")
+  locality String
+  radiusKm Int    @default(15)
+
+  expert ExpertProfile @relation(fields: [expertId], references: [id], onDelete: Cascade)
+
+  @@index([expertId])
+  @@index([city, locality])
+}
+
+model VerificationDocument {
+  id           String    @id @default(cuid())
+  expertId     String
+  docType      String
+  title        String
+  fileName     String
+  storedKey    String
+  mimeType     String
+  sizeBytes    Int
+  status       String    @default("PENDING")
+  reviewerNote String?
+  createdAt    DateTime  @default(now())
+  reviewedAt   DateTime?
+
+  expert ExpertProfile @relation(fields: [expertId], references: [id], onDelete: Cascade)
+
+  @@index([expertId])
+}
+
+model VerificationCheck {
+  id             String   @id @default(cuid())
+  expertId       String
+  reviewerId     String
+  fromStatus     String
+  toStatus       String
+  scopeStatement String?
+  notes          String?
+  createdAt      DateTime @default(now())
+
+  expert   ExpertProfile @relation(fields: [expertId], references: [id], onDelete: Cascade)
+  reviewer User          @relation("VerificationReviewer", fields: [reviewerId], references: [id])
+
+  @@index([expertId])
+}
+
+// ==========================================
+// 5. CONTACT UNLOCK (SINGLE ADMIN PLATFORM FEE)
+// ==========================================
+
+model ContactUnlock {
+  id            String   @id @default(cuid())
+  userId        String
+  expertId      String
+  problemId     String?
+  amountPaid    Int      // Snapshot of PlatformSetting.platformConnectionFee at payment time
+  currency      String   @default("INR")
+  status        String   @default("PAID") // PAID | REFUNDED
+  invoiceNumber String   @unique
+  gatewayRef    String?
+  paidAt        DateTime @default(now())
+  createdAt     DateTime @default(now())
+
+  user   User          @relation("UnlockUser", fields: [userId], references: [id], onDelete: Cascade)
+  expert ExpertProfile @relation(fields: [expertId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, expertId])
+  @@index([userId])
+  @@index([expertId])
+}
+
+// ==========================================
+// 6. PROBLEM WORKFLOW, PROPOSALS & AI SOLUTION
+// ==========================================
+
+model Problem {
+  id                   String    @id @default(cuid())
+  userId               String
+  title                String
+  description          String
+  clarifiedSummary     String?
+  aiSolution           String?   // Saved only if user explicitly requests AI solution check
+  categoryId           String
+  subcategoryId        String?
+  requiredSkillsJson   String    @default("[]")
+  locationCity         String    @default("Nanded")
+  locality             String?
+  modePreference       String    @default("HYBRID")
+  budgetMin            Int?
+  budgetMax            Int?
+  timeline             String?
+  urgency              String    @default("MEDIUM")
+  confidentiality      String    @default("PRIVATE")
+  status               String    @default("OPEN")
+  needsCoordinatorHelp Boolean   @default(false)
+  coordinatorNotes     String?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+  closedAt             DateTime?
+
+  user          User            @relation("ProblemOwner", fields: [userId], references: [id], onDelete: Cascade)
+  category      Category        @relation(fields: [categoryId], references: [id])
+  subcategory   Subcategory?    @relation(fields: [subcategoryId], references: [id], onDelete: SetNull)
+  attachments   Attachment[]
+  invites       ProblemInvite[]
+  proposals     Proposal[]
+  consultations Consultation[]
+  messages      Message[]
+  reviews       Review[]
+
+  @@index([userId])
+  @@index([categoryId, status])
+  @@index([urgency, status])
+}
+
+model Attachment {
+  id           String   @id @default(cuid())
+  problemId    String
+  uploadedById String
+  originalName String
+  storedKey    String
+  mimeType     String
+  sizeBytes    Int
+  createdAt    DateTime @default(now())
+
+  problem    Problem @relation(fields: [problemId], references: [id], onDelete: Cascade)
+  uploadedBy User    @relation(fields: [uploadedById], references: [id])
+
+  @@index([problemId])
+}
+
+model ProblemInvite {
+  id        String   @id @default(cuid())
+  problemId String
+  expertId  String
+  status    String   @default("INVITED")
+  createdAt DateTime @default(now())
+
+  problem Problem       @relation(fields: [problemId], references: [id], onDelete: Cascade)
+  expert  ExpertProfile @relation(fields: [expertId], references: [id], onDelete: Cascade)
+
+  @@unique([problemId, expertId])
+}
+
+model Proposal {
+  id                String   @id @default(cuid())
+  problemId         String
+  expertId          String
+  proposedFee       Int      @default(0) // Platform fee model: no expert charge for connection
+  estimatedTimeline String
+  message           String
+  deliverables      String?
+  status            String   @default("PENDING")
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  problem       Problem        @relation(fields: [problemId], references: [id], onDelete: Cascade)
+  expert        ExpertProfile  @relation(fields: [expertId], references: [id], onDelete: Cascade)
+  consultations Consultation[]
+
+  @@unique([problemId, expertId])
+  @@index([expertId, status])
+}
+
+// ==========================================
+// 7. ENGAGEMENT, MESSAGING & LEDGER
+// ==========================================
+
+model Consultation {
+  id                     String   @id @default(cuid())
+  problemId              String?
+  proposalId             String?
+  userId                 String
+  expertId               String
+  scheduledFor           DateTime
+  mode                   String   @default("ONLINE")
+  locationOrLink         String?
+  agenda                 String?
+  status                 String   @default("REQUESTED")
+  whatsappHandoffAllowed Boolean  @default(true)
+  outcomeNotes           String?
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+
+  problem  Problem?      @relation(fields: [problemId], references: [id], onDelete: SetNull)
+  proposal Proposal?     @relation(fields: [proposalId], references: [id], onDelete: SetNull)
+  user     User          @relation("ConsultationUser", fields: [userId], references: [id])
+  expert   ExpertProfile @relation(fields: [expertId], references: [id])
+  messages Message[]
+  reviews  Review[]
+  payment  Payment?
+
+  @@index([userId, status])
+  @@index([expertId, status])
+}
+
+model Message {
+  id                String   @id @default(cuid())
+  problemId         String?
+  consultationId    String?
+  senderId          String
+  body              String
+  isCoordinatorNote Boolean  @default(false)
+  createdAt         DateTime @default(now())
+
+  problem      Problem?      @relation(fields: [problemId], references: [id], onDelete: Cascade)
+  consultation Consultation? @relation(fields: [consultationId], references: [id], onDelete: Cascade)
+  sender       User          @relation(fields: [senderId], references: [id])
+
+  @@index([problemId, createdAt])
+  @@index([consultationId, createdAt])
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  title     String
+  body      String
+  link      String?
+  type      String   @default("INFO")
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead])
+}
+
+model Review {
+  id                String   @id @default(cuid())
+  consultationId    String?
+  problemId         String?
+  userId            String
+  expertId          String
+  rating            Int
+  title             String
+  comment           String
+  wouldRecommend    Boolean  @default(true)
+  isModeratedHidden Boolean  @default(false)
+  createdAt         DateTime @default(now())
+
+  consultation Consultation? @relation(fields: [consultationId], references: [id], onDelete: SetNull)
+  problem      Problem?      @relation(fields: [problemId], references: [id], onDelete: SetNull)
+  user         User          @relation("ReviewAuthor", fields: [userId], references: [id])
+  expert       ExpertProfile @relation(fields: [expertId], references: [id])
+
+  @@index([expertId, isModeratedHidden])
+}
+
+model Payment {
+  id                 String    @id @default(cuid())
+  consultationId     String    @unique
+  userId             String
+  expertId           String
+  grossAmount        Int
+  commissionRatePct  Int       @default(100)
+  commissionAmount   Int
+  expertPayoutAmount Int       @default(0)
+  currency           String    @default("INR")
+  status             String    @default("PENDING")
+  gatewayRef         String?
+  invoiceNumber      String?   @unique
+  paidAt             DateTime?
+  refundedAt         DateTime?
+  createdAt          DateTime  @default(now())
+
+  consultation Consultation  @relation(fields: [consultationId], references: [id], onDelete: Cascade)
+  user         User          @relation("PaymentUser", fields: [userId], references: [id])
+  expert       ExpertProfile @relation("PaymentExpert", fields: [expertId], references: [id])
+
+  @@index([status])
+}
+
+// ==========================================
+// 8. GOVERNANCE, REPORTS & AUDIT LOGS
+// ==========================================
+
+model Report {
+  id              String    @id @default(cuid())
+  reporterId      String
+  targetType      String
+  targetId        String
+  reason          String
+  details         String
+  status          String    @default("OPEN")
+  resolutionNotes String?
+  createdAt       DateTime  @default(now())
+  resolvedAt      DateTime?
+
+  reporter User @relation("ReportAuthor", fields: [reporterId], references: [id])
+
+  @@index([status])
+}
+
+model AuditLog {
+  id           String   @id @default(cuid())
+  actorId      String?
+  action       String
+  entityType   String
+  entityId     String
+  metadataJson String?
+  ipAddress    String?
+  createdAt    DateTime @default(now())
+
+  actor User? @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([entityType, entityId])
+  @@index([createdAt])
+}
